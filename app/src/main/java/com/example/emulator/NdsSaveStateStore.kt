@@ -10,10 +10,7 @@ data class NdsSaveStateEntry(
     val sizeBytes: Long
 )
 
-/**
- * App-private, atomic storage for large Nintendo DS save states.
- * Save-state payloads are intentionally not sent to Firestore (1 MiB document limit).
- */
+/** App-private atomic storage for NDS save states that are too large for Firestore documents. */
 class NdsSaveStateStore(private val filesDir: File) {
     companion object {
         const val MAX_STATE_BYTES = 256L * 1024L * 1024L

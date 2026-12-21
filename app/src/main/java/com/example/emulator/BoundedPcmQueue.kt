@@ -3,33 +3,30 @@ package com.example.emulator
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 
-/**
- * Bounded queue for PCM chunks. When producers outrun playback, the oldest
- * chunk is discarded so audio stays close to the current emulation frame.
- *
- * Chunks are copied on insertion because callers commonly reuse their buffers.
- */
-class BoundedPcmQueue(capacityChunks: Int) {
-    private val queue: ArrayBlockingQueue<ShortArray>
+/** Bounded PCM chunk queue; on overload it keeps the newest audio instead of blocking emulation. */
+internal class BoundedPcmQueue(capacityChunks: Int) {
+    private val chunks: ArrayBlockingQueue<ShortArray>
 
     init {
-        require(capacityChunks > 0) { "Queue capacity must be positive." }
-        queue = ArrayBlockingQueue(capacityChunks)
+        require(capacityChunks > 0) { "Audio queue capacity must be positive." }
+        chunks = ArrayBlockingQueue(capacityChunks)
     }
 
-    fun offerLatest(samples: ShortArray): Boolean {
-        if (samples.isEmpty()) return false
-        val chunk = samples.copyOf()
-        while (!queue.offer(chunk)) {
-            queue.poll()
+    fun offerLatest(samples: ShortArray) {
+        if (samples.isEmpty()) return
+        if (!chunks.offer(samples)) {
+            chunks.poll()
+            if (!chunks.offer(samples)) {
+                chunks.poll()
+                chunks.offer(samples)
+            }
         }
-        return true
     }
 
     @Throws(InterruptedException::class)
-    fun poll(timeout: Long, unit: TimeUnit): ShortArray? = queue.poll(timeout, unit)
+    fun poll(timeout: Long, unit: TimeUnit): ShortArray? = chunks.poll(timeout, unit)
 
-    fun size(): Int = queue.size
+    fun clear() = chunks.clear()
 
-    fun clear() = queue.clear()
+    fun size(): Int = chunks.size
 }

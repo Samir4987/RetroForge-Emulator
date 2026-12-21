@@ -93,6 +93,9 @@ class EmulatorCore(
     }
 
     fun loadGame(game: RetroGame) {
+        // A game selected after returning from the library must resume from a clean state.
+        isPaused = false
+        isRewinding = false
         currentGame = game
         currentSystem = RetroSystem.fromCode(game.system)
         recreateBuffers()
