@@ -40,9 +40,7 @@ object RomHeaderScanner {
             }
 
             val inputStream = context.contentResolver.openInputStream(uri) ?: return null
-            val headerBytes = ByteArray(1024)
-            val bytesRead = inputStream.read(headerBytes)
-            inputStream.close()
+            val (headerBytes, bytesRead) = inputStream.use { readHeaderBytes(it) }
 
             if (bytesRead < 64) return null
             if (fileSize <= 0) fileSize = bytesRead.toLong()
@@ -77,12 +75,30 @@ object RomHeaderScanner {
         }
     }
 
+    internal fun readHeaderBytes(inputStream: InputStream): Pair<ByteArray, Int> {
+        val buffer = ByteArray(1024)
+        var totalBytesRead = 0
+        while (totalBytesRead < buffer.size) {
+            val bytesRead = inputStream.read(buffer, totalBytesRead, buffer.size - totalBytesRead)
+            if (bytesRead < 0) break
+            if (bytesRead == 0) {
+                val nextByte = inputStream.read()
+                if (nextByte < 0) break
+                buffer[totalBytesRead++] = nextByte.toByte()
+            } else {
+                totalBytesRead += bytesRead
+            }
+        }
+        return buffer to totalBytesRead
+    }
+
     fun parseHeader(bytes: ByteArray, extension: String, fileName: String): ScanResult {
-        return when (extension) {
-            "gb", "gbc" -> parseGbGbcHeader(bytes, extension, fileName)
+        val normalizedExtension = extension.lowercase().trim().trimStart('.')
+        return when (normalizedExtension) {
+            "gb", "gbc" -> parseGbGbcHeader(bytes, normalizedExtension, fileName)
             "gba" -> parseGbaHeader(bytes, fileName)
             "nds", "ds" -> parseNdsHeader(bytes, fileName)
-            "n64", "z64", "v64" -> parseN64Header(bytes, extension, fileName)
+            "n64", "z64", "v64" -> parseN64Header(bytes, normalizedExtension, fileName)
             else -> {
                 // Infer from header signature or file name
                 if (bytes.size > 0x134 && (bytes[0x0104].toInt() and 0xFF) == 0xCE) {
@@ -90,7 +106,7 @@ object RomHeaderScanner {
                 } else if (bytes.size > 0xB2 && (bytes[0x00B2].toInt() and 0xFF) == 0x96) {
                     parseGbaHeader(bytes, fileName)
                 } else {
-                    fallbackResult(fileName, extension)
+                    fallbackResult(fileName, normalizedExtension)
                 }
             }
         }
@@ -99,12 +115,12 @@ object RomHeaderScanner {
     private fun parseGbGbcHeader(bytes: ByteArray, ext: String, fileName: String): ScanResult {
         if (bytes.size < 0x150) return fallbackResult(fileName, ext)
 
-        // Title at 0x0134 - 0x0143
-        val rawTitle = String(bytes, 0x0134, 16, StandardCharsets.US_ASCII).replace("\u0000", "").trim()
-        val title = cleanTitle(if (rawTitle.isNotBlank()) rawTitle else fileName.substringBeforeLast('.'))
-
-        // GBC flag at 0x0143
+        // CGB headers reserve bytes after the 11-byte title for the manufacturer code.
         val cgbFlag = bytes[0x0143].toInt() and 0xFF
+        val titleLength = if (cgbFlag == 0x80 || cgbFlag == 0xC0) 11 else 16
+        val rawTitle = String(bytes, 0x0134, titleLength, StandardCharsets.US_ASCII)
+            .replace("\u0000", "").trim()
+        val title = cleanTitle(if (rawTitle.isNotBlank()) rawTitle else fileName.substringBeforeLast('.'))
         val isGbc = (cgbFlag == 0x80 || cgbFlag == 0xC0) || ext == "gbc"
         val system = if (isGbc) RetroSystem.GBC else RetroSystem.GB
 
